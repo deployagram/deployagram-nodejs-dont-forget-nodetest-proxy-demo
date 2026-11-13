@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+.DS_Store
+
+# Deployagram configuration (kept out of git)
+.env
+.deployagram
+
+### IntelliJ IDEA ###
+.idea/
+
+# IntelliJ IDEA project files
+*.iml
