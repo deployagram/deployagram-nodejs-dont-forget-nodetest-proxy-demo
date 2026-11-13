@@ -2,7 +2,7 @@
   "name": "deployagram-nodejs-dont-forget-nodetest-proxy-demo",
   "version": "0.0.1",
   "private": true,
-  "description": "Reads suggestions from a Kafka topic and calls the Emailer over HTTP,. Service tests use the built-in node:test runner, testcontainers and a plain HTTP test double for the Emailer.",
+  "description": "Reads suggestions from a Kafka topic and calls the Emailer over HTTP, through the Deployagram HTTP Proxy. Service tests use the built-in node:test runner, testcontainers and a plain HTTP test double for the Emailer.",
   "license": "Unlicense",
   "type": "module",
   "engines": {
@@ -18,6 +18,10 @@
     "kafkajs": "^2.2.4"
   },
   "devDependencies": {
+    "@deployagram/core": "^1.0.0",
+    "@deployagram/environment": "^1.0.0",
+    "@deployagram/kafkajs": "^1.0.0",
+    "@deployagram/logger-client": "^1.0.0",
     "@testcontainers/kafka": "^12.2.1",
     "@types/node": "^22.20.5",
     "testcontainers": "^12.2.1",
