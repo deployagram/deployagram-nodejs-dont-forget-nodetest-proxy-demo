@@ -1,8 +1,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 /**
- * The port the Emailer double listens on. The application calls the double directly, so the number is
- * part of the test configuration.
+ * The Emailer's port on the host. The Proxy forwards the Emailer's calls here, so the number is
+ * part of the Proxy configuration in the service test.
  */
 export const EMAILER_PORT = 9050;
 
@@ -27,7 +27,7 @@ export class EmailerDouble {
   private readonly received: ReceivedRequest[] = [];
 
   async start(port = EMAILER_PORT): Promise<void> {
-    // Listens on all interfaces.
+    // Listens on all interfaces, so the Proxy's container can reach it through the host.
     this.server = createServer((request, response) => {
       void this.handle(request, response);
     });

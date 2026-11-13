@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { SchemaRegistry } from '@kafkajs/confluent-schema-registry';
+import { recordConsumedMessages } from '@deployagram/kafkajs';
+import { DiagramLoggerClient } from '@deployagram/logger-client';
+import { useDeployagram } from './support/deployagram.js';
 import type { StartedKafkaContainer } from '@testcontainers/kafka';
-import { Network, type StartedNetwork, type StartedTestContainer } from 'testcontainers';
+import type { StartedTestContainer } from 'testcontainers';
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { startApplication, type RunningApplication } from '../src/app.js';
@@ -17,6 +20,7 @@ import {
 import { EMAIL_PATH, EMAILER_PORT, EmailerDouble } from './support/emailer-double.js';
 import { waitFor } from './support/wait-for.js';
 import {
+  networkSchemaRegistryUrlOf,
   registerSuggestionSchema,
   schemaRegistryUrlOf,
   startSchemaRegistry,
@@ -41,7 +45,20 @@ const EXPECTED_EMAIL = {
 };
 
 describe('SuggestionProcessingTest', () => {
-  let network: StartedNetwork;
+  // Starts or finds the Collector and the Proxy, posts the Proxy configuration before each test, and
+  // marks each test's end on the Collector. The Proxy forwards the Emailer's calls to the double.
+  const deployagram = useDeployagram({
+    name: 'SuggestionProcessingTest',
+    proxyConfig: {
+      'proxy.namesOfSourceApps.Emailer/email': 'DontForget',
+      'proxy.proxiedAppNames.Emailer/email': 'ORG_ctm_01m2zttafctbr81r36aem7z8qw:Emailer',
+      'proxy.proxiedApps.Emailer/email': `http://host.docker.internal:${EMAILER_PORT}${EMAIL_PATH}`,
+    },
+    environment: {
+      loggerEnvironment: { KAFKA_BROKER_LOCATION_MODE: 'RUNTIME', SCHEMA_REGISTRY_LOCATION_MODE: 'RUNTIME' },
+    },
+  });
+
   let kafka: StartedKafkaContainer;
   let schemaRegistry: StartedTestContainer;
   let registry: SchemaRegistry;
@@ -49,6 +66,7 @@ describe('SuggestionProcessingTest', () => {
   let emailer: EmailerDouble;
   let application: RunningApplication;
   let brokers: string[];
+  let logger: DiagramLoggerClient;
 
   before(async () => {
     // Unique names per run, so a run never reaches another run's containers.
@@ -56,16 +74,21 @@ describe('SuggestionProcessingTest', () => {
     const kafkaAlias = `dontforget-kafka-${suffix}`;
     const registryAlias = `dontforget-schema-registry-${suffix}`;
 
-    network = await new Network().start();
-    kafka = await startKafka(network, kafkaAlias);
+    kafka = await startKafka(kafkaAlias);
     brokers = brokersOf(kafka);
     await waitUntilBrokerReady(brokers);
     await createTopic(brokers, SUGGESTIONS_TOPIC);
 
-    schemaRegistry = await startSchemaRegistry(network, registryAlias, kafkaAlias);
+    schemaRegistry = await startSchemaRegistry(registryAlias, kafkaAlias);
     const schemaRegistryUrl = schemaRegistryUrlOf(schemaRegistry);
     registry = new SchemaRegistry({ host: schemaRegistryUrl });
     schemaId = await registerSuggestionSchema(registry);
+
+    // The Collector reads each consumed record from the broker and decodes it with the registry.
+    // It reaches them by their names on the Deployagram network.
+    logger = new DiagramLoggerClient({ baseUrl: deployagram.collectorUrl });
+    await logger.configureKafkaBroker(networkBootstrapServersOf(kafkaAlias));
+    await logger.configureSchemaRegistry(networkSchemaRegistryUrlOf(registryAlias));
 
     emailer = new EmailerDouble();
     await emailer.start();
@@ -73,7 +96,9 @@ describe('SuggestionProcessingTest', () => {
     application = await startApplication({
       kafkaBrokers: brokers,
       schemaRegistryUrl,
-        emailerBaseUrl: `http://localhost:${EMAILER_PORT}`,
+      // The application calls the Emailer through the Proxy, which forwards to the double.
+      emailerBaseUrl: deployagram.proxyUrl,
+      wrapEachMessage: (handler) => recordConsumedMessages({ logger, consumingApp: 'DontForget' }, handler),
     });
   }, { timeout: 180_000 });
 
@@ -86,7 +111,6 @@ describe('SuggestionProcessingTest', () => {
     await emailer?.stop();
     await schemaRegistry?.stop();
     await kafka?.stop();
-    await network?.stop();
   });
 
   it('messageIsProcessed', async () => {
